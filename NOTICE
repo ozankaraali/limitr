@@ -131,7 +131,7 @@ QiTV ASR Turkish - Turkish Speech Recognition Model (Moonshine small)
 ================================================================================
 Source: https://huggingface.co/ozankaraali/qitv-asr-tr-moonshine-small
 Model: onnx/encoder_model_quantized.onnx, onnx/decoder_model_merged_quantized.onnx and
-onnx/tokens.txt at revision a4dea6126a4d4dad52f459f31590691f281a8e92, downloaded on first
+onnx/tokens.txt at revision 32b7dbe85f920d6601cbcb3c6fc505e837be9c96, downloaded on first
 use, not shipped with Limitr, and used unchanged.
 
 Credit: "QiTV ASR Turkish - Ozan Karaali"

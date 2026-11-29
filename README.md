@@ -232,6 +232,11 @@ language you picked is kept. ONNX Runtime Web is updated to 1.31.1.
 Limitr was off, and since the captions switch is greyed out then, the only way to stop them was to
 turn Limitr back on first. Turning Limitr back on leaves captions off.
 
+2.5.2: Turkish captions read the re-quantized files of QiTV ASR's Turkish Moonshine small
+(revision 32b7dbe8, 2026-11-29): the same size and speed, the 8-bit weights closer to the
+full-precision model. They download once (144 MB), and the earlier files are deleted from the
+browser's storage once they are in.
+
 ## What's new in 2.4
 
 Turkish captions now come from ufak AI's ufakzeka-kulak, live, about a second behind the words in

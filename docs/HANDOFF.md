@@ -15,6 +15,9 @@
   and On leaves them off. The captions tests reuse their browser profile to keep the models, and
   Chromium then keeps running the cached `background.js` from the last run. After changing it,
   run them on a fresh profile (`--fresh`, or a new `TMPDIR`).
+- **2.5.2 (2026-11-29): the small model's re-quantized files** (HF revision 32b7dbe8, SmoothQuant
+  scales; level with a4dea612 on every held-out set, closer to full precision), and a model file
+  of another revision is deleted from the cache once the pinned ones are in (`pruneStale`).
 
 ## Current state
 
