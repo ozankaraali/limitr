@@ -190,7 +190,7 @@ function wordRecall(lang, captions) {
       await setPrefs({ language: 'tr', translateTo: '' });
       await sleep(500);
       await toBackground({ action: 'captions-start', tabId });
-      // The first run downloads the model (144 MB); it says when it can transcribe
+      // The first run downloads the model and LM (200 MB); it says when it can transcribe
       let ready = false;
       for (let waitedMs = 0; !ready && waitedMs < 240000; waitedMs += 500) {
         ready = (await statuses()).some(s => s.status === 'active');

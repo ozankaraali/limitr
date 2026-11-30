@@ -42,8 +42,8 @@ function askModels(type, args) {
 window.bench = {
   // The Turkish model, loaded in the model worker; base: where its files are (else the Hub);
   // stitch: its encoder stitching's lengths, or false (else the product's); threads: ONNX Runtime's
-  // (else the product's)
-  async turkishLoad(base, stitch, threads) {
+  // (else the product's); beam: beam width (else the product's: 4 with LM; 1 = greedy)
+  async turkishLoad(base, stitch, threads, beam) {
     const started = performance.now();
     models = new Worker(chrome.runtime.getURL('lib/transcriber-worker.js'), { type: 'module' });
     models.onmessage = ({ data }) => {
@@ -57,7 +57,13 @@ window.bench = {
       for (const call of calls.values()) call.reject(new Error(event.message || 'worker error'));
       calls.clear();
     };
-    await askModels('load', { key: 'moonshineTr', base, ...(stitch !== undefined && stitch !== null && { stitch }), ...(threads && { threads }) });
+    await askModels('load', {
+      key: 'moonshineTr',
+      base,
+      ...(stitch !== undefined && stitch !== null && { stitch }),
+      ...(threads && { threads }),
+      ...(beam && { beam })
+    });
     return { loadMs: performance.now() - started };
   },
 

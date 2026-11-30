@@ -18,6 +18,13 @@
 - **2.5.2 (2026-11-29): the small model's re-quantized files** (HF revision 32b7dbe8, SmoothQuant
   scales; level with a4dea612 on every held-out set, closer to full precision), and a model file
   of another revision is deleted from the cache once the pinned ones are in (`pruneStale`).
+- **2.6.0 (2026-11-30): batched 4-path beam search + fused Turkish LSTM LM** (HF revision
+  `9f30ce1c`: `a4dea612` encoder/decoder + dynamic-batch `lm/lm.int8.onnx`, 200 MB total). Drops
+  WER by 1.6–3.7 pp across all held-out Turkish sets (FLEURS 13.6→10.7, CV 13.1→9.7, MediaSpeech
+  13.4→11.7, YT talk 28.7→25.0, Drama A 14.5→12.2, Drama B 17.3→15.0, Drama C 22.0→19.5), runs at
+  0.27× real-time (2 threads) / 0.43× (1 thread) on the 2017 i7-7820HQ via batched `B=4` decoder +
+  LM steps with an LRU prefix state cache, and cuts live `changedPer100` by >2×. `pruneStale`
+  prunes older revisions against `REPO_URL` (`onnx/*` + `lm/*`).
 
 ## Current state
 

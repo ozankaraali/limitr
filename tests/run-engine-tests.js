@@ -134,6 +134,18 @@ async function checkCaptionText() {
   const unsaid = ['iki bin on yedide, iki bin on yedide, iki bin on yedide!', 'Gel. '.repeat(10).trim(),
     'Sen öyle. Sen öyle. Sen öyle. Sen öyle. Sen öyle.', 'Abone ol.', 'Beğen ve abone ol!', 'Altyazı M.K.'];
   check('loops, an outro on its own and credits are dropped', unsaid.every(t => turkish(t) === ''), JSON.stringify(unsaid.map(turkish)));
+
+  // Turkish Moonshine beam-search helpers (lib/turkish-moonshine.js)
+  const { bestTokens, loopTail } = await import(require('url').pathToFileURL(require('path').join(__dirname, '../lib/turkish-moonshine.js')).href);
+  const logits = new Float32Array([99, 98, 2.0, 97, 3.0, 3.0, 1.0]);
+  const top = bestTokens(logits, 0, logits.length, 3);
+  check('beam top-k excludes control tokens 0, 1, 3, keeps EOS=2, and breaks ties by lower id',
+    top.length === 3 && top[0].token === 4 && top[1].token === 5 && top[2].token === 2 &&
+    Math.abs(top[0].lp - top[1].lp) < 1e-6 && top[0].lp > top[2].lp,
+    JSON.stringify(top));
+  check('beam loopTail drops repeating n-grams while keeping normal repeats',
+    loopTail([7, 7, 7, 7]) && loopTail([5, 6, 5, 6, 5, 6, 5, 6]) && loopTail([4, 5, 6, 4, 5, 6, 4, 5, 6]) &&
+    !loopTail([7, 7, 7]) && !loopTail([5, 6, 5, 6, 5, 6]) && !loopTail([4, 5, 6, 4, 5, 6]));
 }
 
 // The captions resampler (lib/transcriber-capture-worklet.js) run in Node: speech passes, and

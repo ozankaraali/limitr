@@ -337,8 +337,9 @@ function offlineDelays(segments, shown, starts = []) {
         budget: Number(B.arg('turkish-budget', 0.6))
       };
       const threads = Number(B.arg('turkish-threads', 0)) || undefined;
-      const l = await page.evaluate(([b, st, t]) => bench.turkishLoad(b, st, t), [B.arg('turkish-base'), stitch || false, threads]);
-      console.log(`Loaded the Turkish Moonshine: ${f1(l.loadMs / 1000)} s (download or cache, and start); reading ${JSON.stringify({ ...policy, stitch })}, ${threads || 'product'} thread(s)`);
+      const beam = Number(B.arg('turkish-beam', 0)) || undefined;
+      const l = await page.evaluate(([b, st, t, bm]) => bench.turkishLoad(b, st, t, bm), [B.arg('turkish-base'), stitch || false, threads, beam]);
+      console.log(`Loaded the Turkish Moonshine: ${f1(l.loadMs / 1000)} s (download or cache, and start); reading ${JSON.stringify({ ...policy, stitch, beam: beam || 4 })}, ${threads || 'product'} thread(s)`);
       for (const input of inputs) {
         const units = [];
         input.offlineSegments.forEach(([start, end, sentAt, ticks, cut], sentence) => {

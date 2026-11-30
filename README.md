@@ -46,8 +46,8 @@ You can save your own presets on the Fine-tune screen.
 
 - **Live captions, on your computer:** detect the language automatically, or pick it: Moonshine
   for live English, QiTV ASR's
-  [Turkish Moonshine](https://huggingface.co/ozankaraali/qitv-asr-tr-moonshine-small) for live
-  Turkish (144 MB), Whisper for 14 other languages. Chrome and Edge can translate them
+  [Turkish Moonshine](https://huggingface.co/ozankaraali/qitv-asr-tr-moonshine-small) with its
+  Turkish language model for live Turkish (200 MB), Whisper for 14 other languages. Chrome and Edge can translate them
   with their on-device translator. For the other languages you can pick a faster, less accurate
   model (Whisper tiny, about twice as fast) or, on Chrome and Edge, a larger one that runs on the
   graphics card (410 MB). Save the transcript as a text file from the Captions screen.
@@ -214,6 +214,20 @@ within 0.001 dB in both Chromium and Firefox, so the compressor never makes quie
   and Web Audio games. Chrome only allows this after you open the extension on the tab, so capture
   starts when you open the popup there. Fullscreen video stays inside the window while a tab is
   captured, and each captured tab gets its own volume.
+
+## What's new in 2.6
+
+Turkish captions now use a batched 4-path beam search with QiTV ASR's fused Turkish LSTM language
+model (`lm/lm.int8.onnx`, 56 MB, added to `qitv-asr-tr-moonshine-small` at revision `9f30ce1c`
+alongside the `a4dea612` encoder and decoder). On the model's held-out benchmarks, word error rate
+drops by 1.6 to 3.7 percentage points everywhere (FLEURS 13.6 → 10.7%, Common Voice 13.1 → 9.7%,
+MediaSpeech 13.4 → 11.7%, YouTube talk 28.7 → 25.0%, Drama A 14.5 → 12.2%, Drama B 17.3 → 15.0%,
+Drama C 22.0 → 19.5%), matching or beating the twice-as-large medium model's plain decoding on
+every public Turkish test set. Batching all four beams into a single decoder and LM call per step
+with cached LM prefix states keeps it fast in the browser (0.27× real-time on 2 threads in Chrome,
+0.43× on 1 thread in Firefox on a 2017 laptop) and cuts live word flicker by more than half. The
+new files download once (200 MB), and earlier revisions are pruned from the browser's cache once
+they are in.
 
 ## What's new in 2.5
 
