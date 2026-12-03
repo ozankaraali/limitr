@@ -25,6 +25,25 @@
   0.27× real-time (2 threads) / 0.43× (1 thread) on the 2017 i7-7820HQ via batched `B=4` decoder +
   LM steps with an LRU prefix state cache, and cuts live `changedPer100` by >2×. `pruneStale`
   prunes older revisions against `REPO_URL` (`onnx/*` + `lm/*`).
+- **2.7.0 (2026-12-03): real-time de-clipper, multi-band dynamic harshness & density-aware comfort**
+  in `lib/dsp-worklet.js` (zero added latency, 25 ms total; bit-exact bypass when off):
+  - In-place scale-invariant de-clipper inside `guardBuffers` (`DECLIP_SCAN_LAG = 16`) using
+    symmetric corner-slope vs plateau-flatness detection and constrained cubic Hermite arch
+    reconstruction + `tanh` peak ceiling (identical detection at 0 dB and −6 dB site volume).
+  - Fast lookahead split-band de-esser (`7.2 kHz`, Q=1.1, 1.5 ms attack / 38 ms release) gated on
+    both spectral prominence (`5.5–11 kHz` over `150–4000 Hz`) and `normalMomentary`, with a
+    `pureSib` guard preventing calm-speech sibilants from double-triggering the 2 kHz broadband shelf.
+  - Targeted `500 Hz` boxy proximity-mud guard and `2.8 kHz` midrange bite / clipping-grit tamer,
+    plus absolute ceilings (`HARSH_ABS_CEIL_DB = -6.5`, `STRAIN_ABS_CEIL_DB = -2.5`) and clean-talk
+    learning guards so constantly shrill/clipped mics can't poison their own baseline.
+  - Asymmetric edge smoothing (`HARSH_RISE_S = 0.09`, `HARSH_FALL_S = 0.022`) + fast speech shelf
+    release (`0.06 s`), keeping NatGeo even brighter (`+0.0 dB` on 22 Oct, `−0.4 dB` Stream /
+    `−1.6 dB` Sleep on 23 Oct vs `−1.5 / −2.0 dB` in 2.6).
+  - Density-aware comfortable level (`allSubPower`, excluding spikes/raised voices and `beliefExtra`):
+    eases brickwalled streams above `levelTarget` by up to `1.5 dB` (+ `1.2 dB` when clipping).
+  - Verified: 0 failures across Chromium + Firefox engine suites (including new de-clipper,
+    de-esser, constantly-shrill and density-comfort checks), Chrome E2E suite, and 24-recording
+    dataset eval (`tools/eval-dataset.js`). A/B renders added to `variants/ab.html`.
 
 ## Current state
 

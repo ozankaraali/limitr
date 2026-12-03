@@ -179,18 +179,23 @@ for the stream. The limiter's ceiling moves with the volume and never goes past 
    leaves a real talker's consonants alone. The 20 ms lookahead lets the gain drop before the
    jump reaches the output.
 5. The comfortable level turns the stream's normal loudness down to the preset's level within
-   about a second when it's louder, and leaves quieter streams alone. A new video starts fresh,
-   and the site's own volume slider acts like a plain gain.
-6. Harsh sound (on in Stream and Sleep): a yell into the mic, a shrill alert or a cheering crowd
-   tips the sound from the voice's body (150–600 Hz) to its edge (2–8 kHz). Limitr learns the
-   balance this stream usually has while it talks (over about 20 s), and when a moment near the
-   talking level or louder turns more than 3 dB brighter than that, a high shelf above 2 kHz
-   softens it while it lasts: 1.2 dB for each dB over, up to 8 dB, within 10 ms, letting go over a
-   quarter of a second. Because it's measured against the stream itself, a bright streamer's
-   normal voice keeps its tone, and quiet brightness (sibilance, room tone) is left alone. Calm
-   talk keeps its sibilants and bright syllables too: it's only softened while its brightness
-   lasts a second. A raised or strained voice, a crowd or anything that isn't speech is softened
-   at once.
+   about a second when it's louder, and leaves quieter streams alone. Hyper-compressed, brickwalled
+   streams (little spread between talking peaks and 20 s average loudness, or heavy clipping) are
+   eased slightly lower to match natural speech comfort. A new video starts fresh, and the site's
+   own volume slider acts like a plain gain.
+6. Harsh sound (on in Stream and Sleep): handles four distinct kinds of harshness inside the same
+   20 ms lookahead, with zero added latency:
+   - **Real-time de-clipper:** detects recurring flat-top hard clipping at any playback volume
+     (scale-invariant, so site volume normalization doesn't hide clipped mics) and reconstructs
+     the clipped arches smoothly with cubic Hermite interpolation before EQ and limiting.
+   - **Fast lookahead de-esser:** tracks 5.5–11 kHz sibilance against wideband speech and the
+     talking level, catching sharp s/ş/ç spikes with a 7.2 kHz peaking cut (1.5 ms attack, 38 ms
+     release) without dulling the vowel that follows.
+   - **Broadband edge shelf & midrange / boxy guards:** learns the stream's usual balance while
+     speaking cleanly, anchored by absolute ceilings so constantly shrill or clipped mics can't
+     adapt away their own harshness. Softens sustained 2–8 kHz harshness (releasing quickly when
+     clean speech returns so trailing vowels stay bright), eases resonant 500 Hz megaphone/proximity
+     boxiness, and smooths piercing 2.8 kHz bite and clipping grit.
 7. Raised voice (on in Stream and Sleep): a voice raised for seconds, or a strained one that's
    dense rather than loud, isn't a spike the guard can catch, so this stage watches the last 3 seconds.
    When they sit more than 1.5 dB over normal (0.5 dB in Sleep; 3 dB more while it's natural
@@ -214,6 +219,29 @@ within 0.001 dB in both Chromium and Firefox, so the compressor never makes quie
   and Web Audio games. Chrome only allows this after you open the extension on the tab, so capture
   starts when you open the popup there. Fullscreen video stays inside the window while a tab is
   captured, and each captured tab gets its own volume.
+
+## What's new in 2.7
+
+Harsh sound taming in Stream and Sleep now handles hot, gain-maxxed, clipped and shrill microphones
+as well as sudden alerts and yelling, with zero added latency (still 25 ms total):
+
+- **Scale-invariant real-time de-clipper:** runs in place inside the 20 ms guard lookahead to
+  detect recurring hard-clipped flat-tops at any volume scale (including YouTube's loudness
+  normalization) and reconstruct the clipped arches smoothly. On a heavily clipped gain-maxxed
+  voice recording (−8.3 LUFS, 2.8 LU loudness range), it restores ~5 dB of crest factor and smooths
+  out clipping crunch before it hits EQ or the limiter.
+- **Fast lookahead split-band de-esser:** catches sharp 6–8 kHz sibilant spikes in 1.5 ms and
+  releases in 38 ms without dragging down the broadband 2 kHz shelf onto the vowel that follows.
+- **Multi-band dynamic harshness & absolute anchors:** adds targeted 500 Hz boxy/proximity-mud and
+  2.8 kHz midrange bite/clipping-grit guards alongside the 2 kHz edge shelf, and anchors baseline
+  learning with absolute ceilings plus clean-speech gating so constantly shrill streams (such as
+  `soner-mpw9gysz`, now −5.1 dB talk balance instead of adapting away) stay comfortable throughout.
+- **Brighter clean speech:** asymmetric edge-detector release and fast speech-shelf release fix
+  trailing-vowel dulling after bright consonants. On the clean NatGeo reference recordings, Stream
+  talk balance improves to +0.0 dB (22 Oct) and −0.4 dB (23 Oct, up from −1.5 dB).
+- **Density-aware comfortable level:** hyper-compressed, brickwalled streams above the comfortable
+  level are eased slightly lower (up to 1.5 dB for density, plus up to 1.2 dB when actively
+  clipping) to match natural speech fatigue, while quiet streams stay untouched.
 
 ## What's new in 2.6
 

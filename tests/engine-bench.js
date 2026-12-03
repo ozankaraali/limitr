@@ -958,6 +958,142 @@
     };
   }
 
+  // Hard-clipped speech (optional gain scaling, e.g. 0.5 for -6 dB YouTube volume): counts
+  // sustained flat-top clip plateaus and crest factor after settling. Compare with deharshEnabled
+  // off to confirm the scale-invariant de-clipper restores clipped peaks without changing Off/Gentle.
+  async function declipCheck(id, { scale = 1, overrides = {}, seconds = 12 } = {}) {
+    const raw = voice(seconds, 7);
+    let pk = 0;
+    for (let i = 0; i < raw.length; i++) pk = Math.max(pk, Math.abs(raw[i]));
+    const clipped = new Float32Array(raw.length);
+    for (let i = 0; i < raw.length; i++) {
+      const x = (raw[i] / (pk + 1e-12)) * 4.5;
+      clipped[i] = (x > 1 ? 1 : x < -1 ? -1 : x) * scale;
+    }
+    const out = await renderThroughEngine(clipped, clipped, presetSettings(id, overrides));
+    const analyze = data => {
+      const from = Math.round(4 * FS), to = Math.round((seconds - 1) * FS);
+      let max = 0, sum2 = 0;
+      for (let i = from; i < to; i++) {
+        const a = Math.abs(data[i]);
+        if (a > max) max = a;
+        sum2 += data[i] * data[i];
+      }
+      const rms = Math.sqrt(sum2 / (to - from) + 1e-20);
+      let flatRuns = 0, run = 0;
+      for (let i = from + 1; i < to; i++) {
+        const a = Math.abs(data[i]);
+        const dv = Math.abs(data[i] - data[i - 1]);
+        if (a > 0.72 * max && dv < 0.015 * max) run++;
+        else {
+          if (run >= 5) flatRuns++;
+          run = 0;
+        }
+      }
+      return { flatRuns, crestDb: +(20 * Math.log10(max / rms)).toFixed(2) };
+    };
+    return { in: analyze(clipped), out: analyze(out.left) };
+  }
+
+  // Short 80 ms 7.2 kHz sibilant spikes inside normal talking: the lookahead de-esser must catch
+  // the sibilant on time without muffling the vowel right after it or dulling the rest of the talk.
+  async function sibilanceCheck(id, { overrides = {}, seconds = 20 } = {}) {
+    const talk = scaleTo(voice(seconds, 7), -20);
+    const program = talk.slice();
+    const hits = [12, 14, 16];
+    const r = rng(19);
+    const sibDur = Math.round(0.08 * FS);
+    const w0 = 2 * Math.PI * 7200 / FS;
+    const al = Math.sin(w0) / (2 * 2.5), a0 = 1 + al;
+    const bp = [al / a0, 0, -al / a0, -2 * Math.cos(w0) / a0, (1 - al) / a0];
+    const biquad = (x, c) => {
+      const y = new Float32Array(x.length);
+      let z1 = 0, z2 = 0;
+      for (let i = 0; i < x.length; i++) {
+        const v = c[0] * x[i] + z1;
+        z1 = c[1] * x[i] - c[3] * v + z2;
+        z2 = c[2] * x[i] - c[4] * v;
+        y[i] = v;
+      }
+      return y;
+    };
+    for (const at of hits) {
+      const burstNoise = new Float32Array(sibDur);
+      for (let i = 0; i < sibDur; i++) {
+        const env = Math.min(1, i / (0.005 * FS), (sibDur - 1 - i) / (0.005 * FS));
+        burstNoise[i] = (r() * 2 - 1) * env;
+      }
+      const sib = scaleTo(biquad(burstNoise, bp), -13);
+      const start = Math.round(at * FS);
+      // Clear a short consonant window so the sibilant stands cleanly before the next vowel
+      program.fill(0, start, start + sibDur);
+      mix(program, sib, at);
+    }
+    const out = await renderThroughEngine(program, program, presetSettings(id, overrides));
+    const sibOut = biquad(out.left, bp);
+    const w = f => 2 * Math.PI * f / FS;
+    const hp2 = (() => { const c = Math.cos(w(2000)), a = Math.sin(w(2000)) / Math.SQRT2, d = 1 + a; return [(1 + c) / 2 / d, -(1 + c) / d, (1 + c) / 2 / d, -2 * c / d, (1 - a) / d]; })();
+    const lp8 = (() => { const c = Math.cos(w(8000)), a = Math.sin(w(8000)) / Math.SQRT2, d = 1 + a; return [(1 - c) / 2 / d, (1 - c) / d, (1 - c) / 2 / d, -2 * c / d, (1 - a) / d]; })();
+    const edgeOut = biquad(biquad(out.left, hp2), lp8);
+    const rmsDb = (arr, a, b) => {
+      const i0 = Math.round((a + LATENCY_S) * FS), i1 = Math.round((b + LATENCY_S) * FS);
+      let s = 0;
+      for (let i = i0; i < i1 && i < arr.length; i++) s += arr[i] * arr[i];
+      return 10 * Math.log10(s / Math.max(1, i1 - i0) + 1e-20);
+    };
+    const hitSibDb = hits.map(t => +rmsDb(sibOut, t + 0.005, t + 0.075).toFixed(2));
+    // Vowel strictly after each sibilant + de-esser release (140 to 350 ms after hit start)
+    const afterEdgeDb = hits.map(t => +rmsDb(edgeOut, t + 0.14, t + 0.35).toFixed(2));
+    return {
+      hitSibDb,
+      afterEdgeDb,
+      cleanEdgeDb: +rmsDb(edgeOut, 6, 11).toFixed(2)
+    };
+  }
+
+  // Constantly shrill stream (high 2-7 kHz energy from second 0 to 30): the absolute ceiling must
+  // keep it softened even 20-30 s in instead of adapting usualBalance up to match the shrillness.
+  async function constantlyShrill(id, { overrides = {}, seconds = 30 } = {}) {
+    const sig = voice(seconds, 17, { pitch: 240, brightness: 10000 });
+    onePoleHighpass(sig, 800);
+    const edge = sig.slice();
+    onePoleHighpass(edge, 2200);
+    for (let i = 0; i < sig.length; i++) sig[i] += 2.5 * edge[i];
+    scaleTo(sig, -22);
+    const out = await renderThroughEngine(sig, sig, presetSettings(id, overrides));
+    const balOut = balance(out.left, out.right);
+    const late = balOut.filter(x => x.t >= 20 && x.t <= seconds - 1);
+    return {
+      lateTiltDb: +median(late.map(x => x.tilt)).toFixed(2),
+      lateEdgeDb: +median(late.map(x => x.edge)).toFixed(2)
+    };
+  }
+
+  // Hyper-compressed brickwalled speech vs natural dynamic speech at the same input LUFS:
+  // above levelTarget, the brickwalled stream lands softer (density comfort); below levelTarget,
+  // quiet dense audio is left untouched.
+  async function denseComfort(id, { sourceDb = -10, seconds = 25 } = {}) {
+    const dyn = scaleTo(voice(seconds, 7), sourceDb);
+    const rawDense = voice(seconds, 7, { continuous: true });
+    let pk = 0;
+    for (let i = 0; i < rawDense.length; i++) pk = Math.max(pk, Math.abs(rawDense[i]));
+    const brick = new Float32Array(rawDense.length);
+    for (let i = 0; i < rawDense.length; i++) {
+      const x = (rawDense[i] / (pk + 1e-12)) * 3.5;
+      brick[i] = x > 1 ? 1 : x < -1 ? -1 : x;
+    }
+    scaleTo(brick, sourceDb);
+    const outDyn = await renderThroughEngine(dyn, dyn, presetSettings(id));
+    const outBrick = await renderThroughEngine(brick, brick, presetSettings(id));
+    const level = arr => integrated(arr.subarray(16 * FS, (seconds - 1) * FS));
+    return {
+      dynIn: +level(dyn).toFixed(2),
+      dynOut: +level(outDyn.left).toFixed(2),
+      brickIn: +level(brick).toFixed(2),
+      brickOut: +level(outBrick.left).toFixed(2)
+    };
+  }
+
   // A streamer who keeps yelling: fits of +11 dB, 4 to 12 s long, from the stream's first seconds,
   // with calm talk in between. However often they come, the fits are spikes the listener didn't
   // set the volume for. Returns how far each fit comes out above the calm talk's talking level
@@ -1119,6 +1255,10 @@
     denseStretch,
     yellingFits,
     harshParts,
+    declipCheck,
+    sibilanceCheck,
+    constantlyShrill,
+    denseComfort,
     quietStart,
     silentStart,
     loudStart,

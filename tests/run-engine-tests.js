@@ -489,6 +489,54 @@ async function runIn(browserType, port) {
   check('gentle: harsh sound is left as it is', gentle.parts.every(p => Math.abs(p.out - p.in) <= 0.5) && gentle.harshDb === 0,
     gentle.parts.map(p => `${p.in}→${p.out}`).join(', '));
 
+  console.log('\nDe-clipper, lookahead de-esser, constantly shrill streams and dense comfort');
+  for (const scale of [1, 0.5]) {
+    const on = await page.evaluate(s => bench.declipCheck('stream', { scale: s }), scale);
+    const off = await page.evaluate(s => bench.declipCheck('stream', { scale: s, overrides: { deharshEnabled: false } }), scale);
+    const crestGain = +(on.out.crestDb - off.out.crestDb).toFixed(2);
+    check(`stream at scale ${scale}: de-clipper removes most flat-tops and restores crest`,
+      on.out.flatRuns < off.out.flatRuns * 0.35 && crestGain >= 1.5,
+      `flatRuns ${off.out.flatRuns} → ${on.out.flatRuns}, crest ${off.out.crestDb} → ${on.out.crestDb} (+${crestGain} dB)`);
+  }
+  const gentleClip = await page.evaluate(() => bench.declipCheck('gentle'));
+  check('gentle: hard-clipped audio is untouched when harsh-sound stage is off',
+    Math.abs(gentleClip.out.flatRuns - gentleClip.in.flatRuns) <= Math.max(5, gentleClip.in.flatRuns * 0.15),
+    `flatRuns ${gentleClip.in.flatRuns} → ${gentleClip.out.flatRuns}`);
+
+  for (const id of ['stream', 'sleep']) {
+    const on = await page.evaluate(p => bench.sibilanceCheck(p), id);
+    const off = await page.evaluate(p => bench.sibilanceCheck(p, { overrides: { deharshEnabled: false } }), id);
+    const sibCut = on.hitSibDb.map((v, k) => +(off.hitSibDb[k] - v).toFixed(1));
+    const afterDiff = on.afterEdgeDb.map((v, k) => +(v - off.afterEdgeDb[k]).toFixed(2));
+    const cleanDiff = +(on.cleanEdgeDb - off.cleanEdgeDb).toFixed(2);
+    const minCut = id === 'sleep' ? 2.5 : 3.5;
+    check(`${id}: lookahead de-esser catches 80 ms 7.2 kHz sibilants by at least ${minCut} dB`,
+      sibCut.every(d => d >= minCut), `cut ${sibCut.join(', ')} dB`);
+    check(`${id}: vowels after sibilants and clean talk aren't muffled`,
+      afterDiff.every(d => Math.abs(d) <= 0.5) && Math.abs(cleanDiff) <= 0.3,
+      `after ${afterDiff.join(', ')} dB, clean ${cleanDiff} dB`);
+  }
+
+  for (const id of ['stream', 'sleep']) {
+    const on = await page.evaluate(p => bench.constantlyShrill(p), id);
+    const off = await page.evaluate(p => bench.constantlyShrill(p, { overrides: { deharshEnabled: false } }), id);
+    const softened = +(off.lateEdgeDb - on.lateEdgeDb).toFixed(1);
+    check(`${id}: a constantly shrill stream stays softened 20-30 s in (at least 3 dB)`,
+      softened >= 3, `edge ${off.lateEdgeDb} → ${on.lateEdgeDb} (-${softened} dB)`);
+  }
+
+  for (const id of ['stream', 'sleep']) {
+    const loud = await page.evaluate(p => bench.denseComfort(p, { sourceDb: -10 }), id);
+    const quiet = await page.evaluate(p => bench.denseComfort(p, { sourceDb: -34 }), id);
+    const gap = +(loud.dynOut - loud.brickOut).toFixed(2);
+    const quietMove = +(quiet.brickOut - quiet.brickIn).toFixed(2);
+    const target = globalThis.LimitrSettings.PRESETS[id].settings.levelTarget;
+    check(`${id}: hyper-compressed brickwalled audio at -10 LUFS lands softer than dynamic speech and below ${target - 1} LUFS`,
+      gap >= 0.3 && loud.brickOut <= target - 1, `dyn ${loud.dynOut} vs brick ${loud.brickOut} (diff ${gap} dB)`);
+    check(`${id}: quiet brickwalled audio at -34 LUFS is left untouched`,
+      Math.abs(quietMove) <= 0.8, `${quiet.brickIn} → ${quiet.brickOut} (${quietMove} dB)`);
+  }
+
   if (SPEECH) {
     console.log('\nReal speech (macOS say) is left alone');
     for (const id of ['gentle', 'stream', 'sleep', 'movie', 'tv90s']) {

@@ -447,7 +447,7 @@ const GROUPS = [
   {
     title: 'Harsh sound',
     toggle: 'deharshEnabled',
-    note: 'Takes the shrill edge off a yell into the mic, a piercing alert or a cheering crowd while it lasts. Measured against how the stream usually sounds, so normal talk keeps its tone.',
+    note: 'Takes the shrill edge off a yell, a piercing alert, sharp sibilants or a hot, clipped mic while keeping normal talk natural.',
     controls: [
       ['deharshMaxCut', 'Most it may soften', fmt.dbPlain]
     ]

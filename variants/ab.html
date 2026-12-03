@@ -92,6 +92,33 @@ canvas { display: block; width: 100%; height: 170px; border-radius: 8px; cursor:
 // The renders written by variants/seq2.js and split.js. Times are seconds in the render.
 const GROUPS = [
   {
+    round: 'Harshness & de-clipper (2.7)', title: 'Gainmaxxed mic (Dolandırıcı Siteleri)', tag: 'Stream', base: 'gainmaxxed-0m-stream', input: 'gainmaxxed-0m-stream-0-input.wav',
+    tracks: [['v26', '2.6 (before)'], ['v27', '2.7 (de-clip + de-ess + boxy + density)']], range: [8, 38],
+    markers: [['stabbing sibilant', 15.3], ['clipped vowels', 22.0]], spans: [[15.3, 15.6]],
+    note: 'Listen 0:08–0:38 (especially 0:15.3 stabbing sibilant and hot clipped vowels). 2.7 de-clips flat-tops in place (+5.1 dB crest), catches 7 kHz sibilants (−5.0 dB rel), eases the 500 Hz boxy hump and clipping grit, and eases brickwalled density (−1.7 dB).'
+  },
+  {
+    round: 'Harshness & de-clipper (2.7)', title: 'Gainmaxxed mic (Dolandırıcı Siteleri)', tag: 'Sleep', base: 'gainmaxxed-0m-sleep', input: 'gainmaxxed-0m-sleep-0-input.wav',
+    tracks: [['v26', '2.6 (before)'], ['v27', '2.7 (de-clip + de-ess + boxy + density)']], range: [8, 38],
+    markers: [['stabbing sibilant', 15.3], ['clipped vowels', 22.0]], spans: [[15.3, 15.6]],
+    note: 'Same clip on Sleep: 2.7 adds de-clipping, lookahead de-essing, boxy-mud relief and density comfort on top of Sleep\'s 6 kHz shelf.'
+  },
+  {
+    round: 'Harshness & de-clipper (2.7)', title: 'NatGeo 23 Oct (clean reference)', tag: 'Stream', base: 'natgeo-23oct-v27-stream', input: 'natgeo-23oct-v27-stream-0-input.wav',
+    tracks: [['v26', '2.6 (before)'], ['v27', '2.7']], range: [0, 45], markers: [], spans: [],
+    note: 'Anti-muffle check on clean broadcast speech: 2.7 keeps NatGeo completely bright and natural (talk balance −0.4 dB vs −1.5 dB previously).'
+  },
+  {
+    round: 'Harshness & de-clipper (2.7)', title: 'NatGeo 23 Oct (clean reference)', tag: 'Sleep', base: 'natgeo-23oct-v27-sleep', input: 'natgeo-23oct-v27-sleep-0-input.wav',
+    tracks: [['v26', '2.6 (before)'], ['v27', '2.7']], range: [0, 45], markers: [], spans: [],
+    note: 'Sleep anti-muffle check on NatGeo 23 Oct: clean narration stays crisp with Sleep\'s −4 dB 6 kHz shelf intact.'
+  },
+  {
+    round: 'Harshness & de-clipper (2.7)', title: 'mpw9gysz (constantly shrill)', tag: 'Stream', base: 'mpw9gysz-v27-stream', input: 'mpw9gysz-v27-stream-0-input.wav',
+    tracks: [['v26', '2.6 (before)'], ['v27', '2.7']], range: [0, 45], markers: [], spans: [],
+    note: 'Constantly shrill stream: 2.6 adapted usualBalance up and let the shrillness pass; 2.7\'s absolute ceiling keeps 2–8 kHz softened throughout (−5.1 dB talk balance).'
+  },
+  {
     round: 'Harsh sound leaves calm talk alone', title: 'NatGeo 23 Oct', tag: 'Sleep', base: 'natgeo-tr-2026-10-23-sleep', input: 'natgeo-tr-2026-10-23-sleep-0-input.wav',
     tracks: [['lib', 'now (lib)'], ['hl0.6s1sp', 'brightness that lasts 0.6 s'], ['hl1s1sp', 'brightness that lasts 1 s']], range: [0, 45], markers: [], spans: [],
     note: 'Listen 0:00–0:45 for the narration\'s brightness. Now, the harsh-sound stage answers the narrator\'s sibilants; the other two cut speech only while its brightness lasts 0.6 s or 1 s. Against the input, 4–8 kHz comes out −4.5 / −3.2 / −2.8 dB and the air (8–16 kHz) −5.7 / −4.6 / −4.3 (the −4 dB shelf is in all three).'
