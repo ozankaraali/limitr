@@ -58,6 +58,40 @@
     return out;
   }
 
+  // A voice with the waveform of real speech: glottal pulses through two formants that change with
+  // each syllable, so every period is a sharp peak that rings out (crest about 16 dB), where
+  // voice() is a sawtooth (crest about 5 dB within a syllable). For what depends on the shape of
+  // the waveform: clipping and its repair.
+  function pulsedVoice(seconds, seed) {
+    const r = rng(seed);
+    const n = Math.round(seconds * FS);
+    const out = new Float32Array(n);
+    let phase = 0, i = 0, syllables = 0;
+    let y1a = 0, y2a = 0, y1b = 0, y2b = 0;
+    while (i < n) {
+      const dur = Math.round((0.12 + r() * 0.16) * FS);
+      const f0 = 110 * (0.85 + r() * 0.4);
+      const fa = 450 + r() * 400, fb = 1000 + r() * 900;
+      const ra = Math.exp(-Math.PI * 90 / FS), rb = Math.exp(-Math.PI * 110 / FS);
+      const a1a = -2 * ra * Math.cos(2 * Math.PI * fa / FS), a2a = ra * ra;
+      const a1b = -2 * rb * Math.cos(2 * Math.PI * fb / FS), a2b = rb * rb;
+      const gap = Math.round((++syllables % 8 === 0 ? 0.3 + r() * 0.4 : 0.04 + r() * 0.1) * FS);
+      for (let j = 0; j < dur + gap && i < n; j++, i++) {
+        let x = 0;
+        if (j < dur) {
+          const env = Math.min(1, j / (0.015 * FS)) * Math.pow(1 - j / dur, 0.6);
+          phase += f0 / FS;
+          if (phase >= 1) { phase -= 1; x = env; }
+          x += env * 0.004 * (r() * 2 - 1);
+        }
+        const ya = x - a1a * y1a - a2a * y2a; y2a = y1a; y1a = ya;
+        const yb = x - a1b * y1b - a2b * y2b; y2b = y1b; y1b = yb;
+        out[i] = ya + 0.6 * yb;
+      }
+    }
+    return out;
+  }
+
   function chime(seconds) {
     const n = Math.round(seconds * FS);
     const out = new Float32Array(n);
@@ -719,6 +753,24 @@
     return out;
   }
 
+  // One band's level in a signal between two times (dB of mean square), through fourth-order edges
+  function bandLevel(data, lowHz, highHz, from, to) {
+    const w = f => 2 * Math.PI * f / FS;
+    const hp = f => { const c = Math.cos(w(f)), al = Math.sin(w(f)) / Math.SQRT2, a0 = 1 + al; return [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0]; };
+    const lp = f => { const c = Math.cos(w(f)), al = Math.sin(w(f)) / Math.SQRT2, a0 = 1 + al; return [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0]; };
+    let x = data;
+    for (const [b0, b1, b2, a1, a2] of [hp(lowHz), hp(lowHz), lp(highHz), lp(highHz)]) {
+      const y = new Float32Array(x.length);
+      let z1 = 0, z2 = 0;
+      for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + z1; z1 = b1 * x[i] - a1 * v + z2; z2 = b2 * x[i] - a2 * v; y[i] = v; }
+      x = y;
+    }
+    const i0 = Math.round(from * FS), i1 = Math.min(x.length, Math.round(to * FS));
+    let sum = 0;
+    for (let i = i0; i < i1; i++) sum += x[i] * x[i];
+    return 10 * Math.log10(sum / Math.max(1, i1 - i0) + 1e-20);
+  }
+
   // A labelled recording from the dataset (tools/eval-dataset.js): the talking level outside the
   // loud parts, in and out; the guard's share of that time cutting >1 dB; and each loud part's
   // loudest 400 ms over the talking level, in and out. After the first `skip` seconds.
@@ -920,7 +972,8 @@
   // Talk with harsh moments in place of it, as loud as the talk: a crowd or a cymbal-heavy song
   // (hits of noise above 3 kHz). Returns each harsh part's balance (edge over body, as in
   // balance()) in and out and its edge level out; the talk's usual balance in and out and its edge
-  // level out, away from the parts; and the deepest cut the meters showed for harsh sound. Set a
+  // level out, away from the parts; each part's top (5.5-9 kHz) level out, where the stage's cuts
+  // meet; and the deepest cut the meters showed for harsh sound. Set a
   // run against one with deharshEnabled off to see what it did: the guard and the evener read the
   // input, so they act alike in both, and only the harsh-sound stage changes the edge.
   async function harshParts(id, { overrides = {}, sourceDb = NORMAL_LUFS, parts = [[20, 24], [32, 35]], seconds = 45 } = {}) {
@@ -953,70 +1006,92 @@
       talkIn: +usual(balIn).toFixed(2),
       talkOut: +usual(balOut).toFixed(2),
       talkEdgeOut: +usual(balOut, 'edge').toFixed(2),
-      parts: parts.map(p => ({ at: p[0], in: +during(balIn, p).toFixed(1), out: +during(balOut, p).toFixed(1), edgeOut: +during(balOut, p, 'edge').toFixed(1) })),
+      parts: parts.map(p => ({ at: p[0], in: +during(balIn, p).toFixed(1), out: +during(balOut, p).toFixed(1), edgeOut: +during(balOut, p, 'edge').toFixed(1),
+        topOut: +bandLevel(out.left, 5500, 9000, p[0] + 0.5 + LATENCY_S, p[1] + LATENCY_S).toFixed(1) })),
       harshDb: +Math.min(0, ...cuts).toFixed(1)
     };
   }
 
-  // Hard-clipped speech (optional gain scaling, e.g. 0.5 for -6 dB YouTube volume): counts
-  // sustained flat-top clip plateaus and crest factor after settling. Compare with deharshEnabled
-  // off to confirm the scale-invariant de-clipper restores clipped peaks without changing Off/Gentle.
-  async function declipCheck(id, { scale = 1, overrides = {}, seconds = 12 } = {}) {
-    const raw = voice(seconds, 7);
+  // Hard-clipped speech: the pulsed voice driven 6 dB into a hard ceiling, which measures like a
+  // hot, clipped stream the listener sent in (2.2% of its samples at the ceiling against 2.3%,
+  // 75 flat tops a second against 79, 13 samples long at the median and 29 at the 90th percentile
+  // in both), optionally scaled down (0.5: a player at -6 dB). Rendered as the preset
+  // has it and with the harsh-sound stage off: the guard and the evener read the input, so they
+  // act alike in both and the flat tops stand at the same height. Returns the flat tops of the
+  // input, and of both renders counted against that one height (the off render's maximum: a
+  // render's own maximum rises with the first rebuilt peak, and would hide every top left as it
+  // was); how much higher the loudest thousandth of the samples reach with the stage on; and the
+  // repairs a second (per channel) the meters reported.
+  async function declipCheck(id, { scale = 1, drive = 2, seconds = 12 } = {}) {
+    const raw = pulsedVoice(seconds, 7);
     let pk = 0;
     for (let i = 0; i < raw.length; i++) pk = Math.max(pk, Math.abs(raw[i]));
     const clipped = new Float32Array(raw.length);
     for (let i = 0; i < raw.length; i++) {
-      const x = (raw[i] / (pk + 1e-12)) * 4.5;
+      const x = (raw[i] / (pk + 1e-12)) * drive;
       clipped[i] = (x > 1 ? 1 : x < -1 ? -1 : x) * scale;
     }
-    const out = await renderThroughEngine(clipped, clipped, presetSettings(id, overrides));
-    const analyze = data => {
-      const from = Math.round(4 * FS), to = Math.round((seconds - 1) * FS);
-      let max = 0, sum2 = 0;
-      for (let i = from; i < to; i++) {
-        const a = Math.abs(data[i]);
-        if (a > max) max = a;
-        sum2 += data[i] * data[i];
-      }
-      const rms = Math.sqrt(sum2 / (to - from) + 1e-20);
-      let flatRuns = 0, run = 0;
+    const on = await renderThroughEngine(clipped, clipped, presetSettings(id));
+    const off = await renderThroughEngine(clipped, clipped, presetSettings(id, { deharshEnabled: false }));
+    const from = Math.round(4 * FS), to = Math.round((seconds - 1) * FS);
+    const maxOf = data => { let m = 0; for (let i = from; i < to; i++) m = Math.max(m, Math.abs(data[i])); return m; };
+    const flatRuns = (data, height) => {
+      let runs = 0, run = 0;
       for (let i = from + 1; i < to; i++) {
-        const a = Math.abs(data[i]);
-        const dv = Math.abs(data[i] - data[i - 1]);
-        if (a > 0.72 * max && dv < 0.015 * max) run++;
+        if (Math.abs(data[i]) > 0.72 * height && Math.abs(data[i] - data[i - 1]) < 0.015 * height) run++;
         else {
-          if (run >= 5) flatRuns++;
+          if (run >= 5) runs++;
           run = 0;
         }
       }
-      return { flatRuns, crestDb: +(20 * Math.log10(max / rms)).toFixed(2) };
+      return runs;
     };
-    return { in: analyze(clipped), out: analyze(out.left) };
+    // The level only a thousandth of the samples exceed, over the RMS: the peaks as a whole, not
+    // the one highest sample
+    const crest = data => {
+      const abs = Float32Array.from(data.subarray(from, to), Math.abs).sort();
+      let sum2 = 0;
+      for (let i = from; i < to; i++) sum2 += data[i] * data[i];
+      return 20 * Math.log10(abs[Math.floor(abs.length * 0.999)] / Math.sqrt(sum2 / (to - from) + 1e-20));
+    };
+    const height = maxOf(off.left);
+    const rates = on.meters.filter(m => m.time >= 4 && m.time <= seconds - 1).map(m => m.clipRate);
+    return {
+      in: flatRuns(clipped, maxOf(clipped)),
+      off: flatRuns(off.left, height),
+      on: flatRuns(on.left, height),
+      crestGain: +(crest(on.left) - crest(off.left)).toFixed(2),
+      repairs: rates.length && rates.every(Number.isFinite) ? +(rates.reduce((s, v) => s + v, 0) / rates.length).toFixed(1) : null
+    };
   }
 
   // Short 80 ms 7.2 kHz sibilant spikes inside normal talking: the lookahead de-esser must catch
   // the sibilant on time without muffling the vowel right after it or dulling the rest of the talk.
+  function biquad(x, c) {
+    const y = new Float32Array(x.length);
+    let z1 = 0, z2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const v = c[0] * x[i] + z1;
+      z1 = c[1] * x[i] - c[3] * v + z2;
+      z2 = c[2] * x[i] - c[4] * v;
+      y[i] = v;
+    }
+    return y;
+  }
+  // Where an "s" sits: a band-pass at 7.2 kHz (Q 2.5), as [b0, b1, b2, a1, a2]
+  const SIBILANT_BAND = (() => {
+    const w0 = 2 * Math.PI * 7200 / FS;
+    const al = Math.sin(w0) / (2 * 2.5), a0 = 1 + al;
+    return [al / a0, 0, -al / a0, -2 * Math.cos(w0) / a0, (1 - al) / a0];
+  })();
+
   async function sibilanceCheck(id, { overrides = {}, seconds = 20 } = {}) {
     const talk = scaleTo(voice(seconds, 7), -20);
     const program = talk.slice();
     const hits = [12, 14, 16];
     const r = rng(19);
     const sibDur = Math.round(0.08 * FS);
-    const w0 = 2 * Math.PI * 7200 / FS;
-    const al = Math.sin(w0) / (2 * 2.5), a0 = 1 + al;
-    const bp = [al / a0, 0, -al / a0, -2 * Math.cos(w0) / a0, (1 - al) / a0];
-    const biquad = (x, c) => {
-      const y = new Float32Array(x.length);
-      let z1 = 0, z2 = 0;
-      for (let i = 0; i < x.length; i++) {
-        const v = c[0] * x[i] + z1;
-        z1 = c[1] * x[i] - c[3] * v + z2;
-        z2 = c[2] * x[i] - c[4] * v;
-        y[i] = v;
-      }
-      return y;
-    };
+    const bp = SIBILANT_BAND;
     for (const at of hits) {
       const burstNoise = new Float32Array(sibDur);
       for (let i = 0; i < sibDur; i++) {
@@ -1051,21 +1126,179 @@
     };
   }
 
-  // Constantly shrill stream (high 2-7 kHz energy from second 0 to 30): the absolute ceiling must
-  // keep it softened even 20-30 s in instead of adapting usualBalance up to match the shrillness.
-  async function constantlyShrill(id, { overrides = {}, seconds = 30 } = {}) {
+  // The voice of a stream that is bright all along (a thin, edgy mic: most of its energy at
+  // 2-7 kHz), at -22 LUFS
+  function brightVoice(seconds) {
     const sig = voice(seconds, 17, { pitch: 240, brightness: 10000 });
     onePoleHighpass(sig, 800);
     const edge = sig.slice();
     onePoleHighpass(edge, 2200);
     for (let i = 0; i < sig.length; i++) sig[i] += 2.5 * edge[i];
-    scaleTo(sig, -22);
+    return scaleTo(sig, -22);
+  }
+
+  // The bright stream's voice coming in loud and hissing after a breath: a pause, then from
+  // 20 s on the same voice rising by `overDb` within `rampSeconds`, with a hiss where an "s" sits
+  // on top for `hissSeconds` (`hissDb` over the raised voice), as a shout that starts on a
+  // sibilant does. The guard holds it from its first moments, while the last 3 s still read as
+  // calm talk. Returns the 2-5 kHz level out over the stretch from..to seconds into the rise (set
+  // a run against one with deharshEnabled off for how much the stage softened the voice under the
+  // hiss), how far over the talk the part came out at its loudest, and the guard's deepest hold
+  // in that stretch.
+  async function sibilantShout(id, { overrides = {}, overDb = 6, rampSeconds = 0.5, hissDb = 6, hissSeconds = 1, pauseSeconds = 1.5, from = 0.15, to = 0.6, seconds = 30 } = {}) {
+    const sig = brightVoice(seconds);
+    const i0 = Math.round(20 * FS), i1 = Math.round(23 * FS), ramp = Math.round(rampSeconds * FS);
+    sig.fill(0, i0 - Math.round(pauseSeconds * FS), i0);
+    const r = rng(23);
+    const noise = new Float32Array(Math.round(hissSeconds * FS));
+    for (let i = 0; i < noise.length; i++) noise[i] = (r() * 2 - 1) * Math.min(1, (noise.length - 1 - i) / (0.02 * FS));
+    const hiss = scaleTo(biquad(noise, SIBILANT_BAND), -22 + hissDb);
+    const up = Math.pow(10, overDb / 20);
+    for (let i = i0; i < i1; i++) {
+      const k = Math.min(1, (i - i0) / ramp);
+      sig[i] = (1 + (up - 1) * k) * (sig[i] + (i - i0 < hiss.length ? hiss[i - i0] : 0));
+    }
+    const out = await renderThroughEngine(sig, sig, presetSettings(id, overrides));
+    const inM = momentary(sig, sig);
+    const outM = momentary(out.left, out.right);
+    const at = (m, a, b) => m.filter(v => v.t >= a && v.t <= b).map(v => v.lufs);
+    const guard = out.meters.filter(m => m.time >= 20 + from && m.time <= 20 + to).map(m => m.guardDb);
+    return {
+      dsp: out.status.dsp,
+      riseMidDb: +bandLevel(out.left, 2000, 5000, 20 + from + LATENCY_S, 20 + to + LATENCY_S).toFixed(2),
+      riseIn: +(Math.max(...at(inM, 20.2, 23.4)) - talkingLevel(at(inM, 8, 18))).toFixed(1),
+      riseOut: +(Math.max(...at(outM, 20.2, 23.4)) - talkingLevel(at(outM, 8, 18))).toFixed(1),
+      guardDb: guard.length ? +Math.min(...guard).toFixed(1) : null
+    };
+  }
+
+  // The bright stream again, getting lively for a while: the same voice in the same tone, 7 dB
+  // louder from 20 to 24 s. Returns how far over its talk that stretch came out at its loudest,
+  // and how much of it the guard and the raised-voice stage held down by over 1 dB: speech in
+  // the stream's own tone has the room any other speech has.
+  async function brightLively(id, { overrides = {}, seconds = 34 } = {}) {
+    const sig = brightVoice(seconds);
+    const up = Math.pow(10, 7 / 20);
+    for (let i = Math.round(20 * FS); i < Math.round(24 * FS); i++) sig[i] *= up;
+    const out = await renderThroughEngine(sig, sig, presetSettings(id, overrides));
+    const inM = momentary(sig, sig);
+    const outM = momentary(out.left, out.right);
+    const at = (m, a, b) => m.filter(v => v.t >= a && v.t <= b).map(v => v.lufs);
+    const meters = out.meters.filter(m => m.time >= 20.5 && m.time <= 24);
+    const share = key => meters.length ? +(100 * meters.filter(m => m[key] < -1).length / meters.length).toFixed(1) : null;
+    return {
+      dsp: out.status.dsp,
+      riseIn: +(Math.max(...at(inM, 20.4, 24.4)) - talkingLevel(at(inM, 8, 20))).toFixed(1),
+      riseOut: +(Math.max(...at(outM, 20.4, 24.4)) - talkingLevel(at(outM, 8, 20))).toFixed(1),
+      guardShare: share('guardDb'),
+      raisedShare: share('shoutDb')
+    };
+  }
+
+  // A harsh yell: calm talk, then five seconds of a raised voice (+10 dB) that is brighter than
+  // the talk and comes in syllables, as a yell does. Returns how much softer its 2-8 kHz came out
+  // (set a run against one with deharshEnabled off), and what the meters showed for harsh sound
+  // once the yell was a second old: the deepest cut, and the shallowest, which is how far the
+  // stage let go between two syllables.
+  async function harshYell(id, { overrides = {}, sourceDb = NORMAL_LUFS, from = 20, seconds = 32 } = {}) {
+    const program = scaleTo(voice(seconds, 7), NORMAL_LUFS);
+    const yell = voice(5, 11, { pitch: 230, brightness: 12000 });
+    onePoleHighpass(yell, 1000);
+    program.fill(0, Math.round(from * FS), Math.round((from + 5) * FS));
+    mix(program, scaleTo(yell, NORMAL_LUFS + 10), from);
+    const input = scaled(program, sourceDb);
+    const out = await renderThroughEngine(input, input, presetSettings(id, overrides));
+    const cuts = out.meters.filter(m => m.time >= from + 1 && m.time <= from + 5 && Number.isFinite(m.harshDb)).map(m => m.harshDb);
+    return {
+      dsp: out.status.dsp,
+      edgeDb: +bandLevel(out.left, 2000, 8000, from + 0.5 + LATENCY_S, from + 5 + LATENCY_S).toFixed(2),
+      deepestDb: cuts.length ? +Math.min(...cuts).toFixed(1) : null,
+      shallowestDb: cuts.length ? +Math.max(...cuts).toFixed(1) : null,
+      meanDb: cuts.length ? +(cuts.reduce((a, b) => a + b, 0) / cuts.length).toFixed(2) : null
+    };
+  }
+
+  // A stream that is bright all along (a thin, edgy mic: most of its energy at 2-7 kHz, from its
+  // first second on). Its own balance is what it usually sounds like, so the harsh-sound stage
+  // learns it and leaves the talk's tone alone; a tone the listener finds too bright is the
+  // equalizer's to change. Returns the edge (2-8 kHz) and balance out, 20 s in and later. Set a
+  // run against one with deharshEnabled off.
+  async function brightStream(id, { overrides = {}, seconds = 30 } = {}) {
+    const sig = brightVoice(seconds);
     const out = await renderThroughEngine(sig, sig, presetSettings(id, overrides));
     const balOut = balance(out.left, out.right);
     const late = balOut.filter(x => x.t >= 20 && x.t <= seconds - 1);
+    const lateMeters = out.meters.filter(m => m.time >= 20 && m.time <= seconds - 1);
+    const share = key => lateMeters.length ? +(100 * lateMeters.filter(m => m[key] < -1).length / lateMeters.length).toFixed(1) : null;
     return {
       lateTiltDb: +median(late.map(x => x.tilt)).toFixed(2),
-      lateEdgeDb: +median(late.map(x => x.edge)).toFixed(2)
+      lateEdgeDb: +median(late.map(x => x.edge)).toFixed(2),
+      // How much of that time the raised-voice stage and the guard held its talk down by over 1 dB
+      raisedShare: share('shoutDb'),
+      guardShare: share('guardDb')
+    };
+  }
+
+  // Steady sound that isn't speech, at the talking level from the first second on: white noise
+  // (rain, a fan, applause) or pink noise (a crowd's hum, a waterfall). It is this stream's usual
+  // sound, so there is nothing harsh to take off. Returns its edge (2-8 kHz) and body
+  // (150-600 Hz) level out over the last 15 s, and the deepest cut the meters showed there. Set a
+  // run against one with deharshEnabled off.
+  async function steadySound(id, { kind = 'white', sourceDb = NORMAL_LUFS, overrides = {}, seconds = 45 } = {}) {
+    const r = rng(23);
+    const sig = new Float32Array(seconds * FS);
+    if (kind === 'pink') {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < sig.length; i++) {
+        const w = r() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+        sig[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362;
+        b6 = w * 0.115926;
+      }
+    } else {
+      for (let i = 0; i < sig.length; i++) sig[i] = r() * 2 - 1;
+    }
+    scaleTo(sig, sourceDb);
+    const out = await renderThroughEngine(sig, sig, presetSettings(id, overrides));
+    const a = seconds - 15 + LATENCY_S, b = seconds - 1 + LATENCY_S;
+    const cuts = out.meters.filter(m => m.time >= seconds - 15).map(m => m.harshDb).filter(Number.isFinite);
+    return {
+      edgeDb: +bandLevel(out.left, 2000, 8000, a, b).toFixed(2),
+      bodyDb: +bandLevel(out.left, 150, 600, a, b).toFixed(2),
+      harshDb: +Math.min(0, ...cuts).toFixed(1)
+    };
+  }
+
+  // A held vowel that was never clipped: 130 Hz pulses through two formants (700 and 1200 Hz),
+  // steady for half a minute, like a sung note or a drone. Its rounded crests come at one height,
+  // period after period, as a clipped stream's flat tops do, but there is nothing to repair.
+  // Returns its presence (1-4 kHz) level and loudness out over the last 10 s, and the repairs a
+  // second (per channel) the meters reported from 5 s on. Set a run against one with
+  // deharshEnabled off.
+  async function heldVowel(id, { sourceDb = NORMAL_LUFS, overrides = {}, seconds = 30 } = {}) {
+    const resonator = (f, bw) => {
+      const rr = Math.exp(-Math.PI * bw / FS), a1 = -2 * rr * Math.cos(2 * Math.PI * f / FS), a2 = rr * rr;
+      let y1 = 0, y2 = 0;
+      return x => { const y = x - a1 * y1 - a2 * y2; y2 = y1; y1 = y; return y; };
+    };
+    const f1 = resonator(700, 90), f2 = resonator(1200, 110);
+    const sig = new Float32Array(seconds * FS);
+    let phase = 0;
+    for (let i = 0; i < sig.length; i++) {
+      phase += 130 / FS;
+      let pulse = 0;
+      if (phase >= 1) { phase -= 1; pulse = 1; }
+      sig[i] = f1(pulse) + 0.6 * f2(pulse);
+    }
+    scaleTo(sig, sourceDb);
+    const out = await renderThroughEngine(sig, sig, presetSettings(id, overrides));
+    const a = seconds - 10 + LATENCY_S, b = seconds - 1 + LATENCY_S;
+    const rates = out.meters.filter(m => m.time >= 5).map(m => m.clipRate);
+    return {
+      presenceDb: +bandLevel(out.left, 1000, 4000, a, b).toFixed(2),
+      levelLufs: +integrated(out.left.subarray(Math.round(a * FS), Math.round(b * FS))).toFixed(2),
+      repairs: rates.length && rates.every(Number.isFinite) ? +Math.max(...rates).toFixed(1) : null
     };
   }
 
@@ -1092,6 +1325,28 @@
       brickIn: +level(brick).toFixed(2),
       brickOut: +level(outBrick.left).toFixed(2)
     };
+  }
+
+  // The same brickwalled speech, loud, with the player paused for 12 s (digital silence) after
+  // 40 s: it must come back at the level it left, not louder for a while. Returns the loudness
+  // out over the 10 s before the pause and from 5 to 11 s after it.
+  async function densePause(id, { sourceDb = -10, pauseSeconds = 12 } = {}) {
+    const rawDense = voice(70, 7, { continuous: true });
+    let pk = 0;
+    for (let i = 0; i < rawDense.length; i++) pk = Math.max(pk, Math.abs(rawDense[i]));
+    const brick = new Float32Array(rawDense.length);
+    for (let i = 0; i < rawDense.length; i++) {
+      const x = (rawDense[i] / (pk + 1e-12)) * 3.5;
+      brick[i] = x > 1 ? 1 : x < -1 ? -1 : x;
+    }
+    scaleTo(brick, sourceDb);
+    const program = new Float32Array((70 + pauseSeconds) * FS);
+    program.set(brick.subarray(0, 40 * FS), 0);
+    program.set(brick.subarray(40 * FS), (40 + pauseSeconds) * FS);
+    const out = await renderThroughEngine(program, program, presetSettings(id));
+    const level = (from, to) => integrated(out.left.subarray(Math.round((from + LATENCY_S) * FS), Math.round((to + LATENCY_S) * FS)));
+    const resume = 40 + pauseSeconds;
+    return { before: +level(30, 40).toFixed(2), after: +level(resume + 5, resume + 11).toFixed(2) };
   }
 
   // A streamer who keeps yelling: fits of +11 dB, 4 to 12 s long, from the stream's first seconds,
@@ -1257,8 +1512,14 @@
     harshParts,
     declipCheck,
     sibilanceCheck,
-    constantlyShrill,
+    harshYell,
+    brightStream,
+    brightLively,
+    sibilantShout,
+    steadySound,
+    heldVowel,
     denseComfort,
+    densePause,
     quietStart,
     silentStart,
     loudStart,

@@ -484,24 +484,38 @@ async function runIn(browserType, port) {
     check(`${id} at ${sourceDb} LUFS: the talk's tone moves at most 0.3 dB`,
       Math.abs(on.talkOut - off.talkOut) <= 0.3 && Math.abs(on.talkEdgeOut - off.talkEdgeOut) <= 0.3,
       `balance ${off.talkOut} → ${on.talkOut} dB, edge ${off.talkEdgeOut} → ${on.talkEdgeOut} dB`);
+    // The shelf and the de-esser meet at the top of the sound: together they take off no more
+    // than the listener's "Most it may soften", and the meter shows that sum
+    const most = globalThis.LimitrSettings.PRESETS[id].settings.deharshMaxCut;
+    const deepest = Math.max(...on.parts.map((p, k) => +(off.parts[k].topOut - p.topOut).toFixed(1)));
+    check(`${id} at ${sourceDb} LUFS: the cuts together stay within "Most it may soften" (${most} dB)`,
+      deepest <= most + 0.5 && on.harshDb >= -most - 0.05, `5.5-9 kHz ${deepest} dB softer at most; meters showed ${on.harshDb} dB`);
   }
   const gentle = await page.evaluate(() => bench.harshParts('gentle'));
   check('gentle: harsh sound is left as it is', gentle.parts.every(p => Math.abs(p.out - p.in) <= 0.5) && gentle.harshDb === 0,
     gentle.parts.map(p => `${p.in}→${p.out}`).join(', '));
 
-  console.log('\nDe-clipper, lookahead de-esser, constantly shrill streams and dense comfort');
-  for (const scale of [1, 0.5]) {
-    const on = await page.evaluate(s => bench.declipCheck('stream', { scale: s }), scale);
-    const off = await page.evaluate(s => bench.declipCheck('stream', { scale: s, overrides: { deharshEnabled: false } }), scale);
-    const crestGain = +(on.out.crestDb - off.out.crestDb).toFixed(2);
-    check(`stream at scale ${scale}: de-clipper removes most flat-tops and restores crest`,
-      on.out.flatRuns < off.out.flatRuns * 0.35 && crestGain >= 1.5,
-      `flatRuns ${off.out.flatRuns} → ${on.out.flatRuns}, crest ${off.out.crestDb} → ${on.out.crestDb} (+${crestGain} dB)`);
+  console.log('\nDe-clipper, lookahead de-esser, bright and steady streams, and dense comfort');
+  for (const [id, scale] of [['stream', 1], ['stream', 0.5], ['sleep', 1]]) {
+    const r = await page.evaluate(([p, s]) => bench.declipCheck(p, { scale: s }), [id, scale]);
+    check(`${id} at scale ${scale}: the de-clipper rebuilds most flat tops of a clipped voice`,
+      r.on < r.off * 0.4 && r.crestGain >= 0.5 && r.repairs >= 20,
+      `flat tops ${r.off} → ${r.on} against one height, the loudest thousandth +${r.crestGain} dB, ${r.repairs} repairs/s`);
   }
   const gentleClip = await page.evaluate(() => bench.declipCheck('gentle'));
   check('gentle: hard-clipped audio is untouched when harsh-sound stage is off',
-    Math.abs(gentleClip.out.flatRuns - gentleClip.in.flatRuns) <= Math.max(5, gentleClip.in.flatRuns * 0.15),
-    `flatRuns ${gentleClip.in.flatRuns} → ${gentleClip.out.flatRuns}`);
+    Math.abs(gentleClip.off - gentleClip.in) <= Math.max(5, gentleClip.in * 0.15) && gentleClip.on === gentleClip.off && !(gentleClip.repairs > 0),
+    `flat tops ${gentleClip.in} → ${gentleClip.on}, ${gentleClip.repairs} repairs/s`);
+
+  for (const id of ['stream', 'sleep']) {
+    const on = await page.evaluate(p => bench.heldVowel(p), id);
+    const off = await page.evaluate(p => bench.heldVowel(p, { overrides: { deharshEnabled: false } }), id);
+    check(`${id}: a held vowel that was never clipped is not repaired`, on.repairs !== null && on.repairs <= 0.5,
+      on.repairs === null ? 'the meters report no repairs' : `${on.repairs} repairs/s`);
+    const presence = +(on.presenceDb - off.presenceDb).toFixed(2), level = +(on.levelLufs - off.levelLufs).toFixed(2);
+    check(`${id}: ...and keeps its tone and level (within 0.3 dB)`, Math.abs(presence) <= 0.3 && Math.abs(level) <= 0.3,
+      `1-4 kHz ${presence} dB, loudness ${level} dB`);
+  }
 
   for (const id of ['stream', 'sleep']) {
     const on = await page.evaluate(p => bench.sibilanceCheck(p), id);
@@ -517,12 +531,44 @@ async function runIn(browserType, port) {
       `after ${afterDiff.join(', ')} dB, clean ${cleanDiff} dB`);
   }
 
+  // In a yell the shelf holds: letting go between two syllables, it would have to catch each one again
+  for (const [id, sourceDb] of [['stream', -24], ['sleep', -24], ['stream', -14]]) {
+    const r = await page.evaluate(([p, l]) => bench.harshYell(p, { sourceDb: l }), [id, sourceDb]);
+    check(`${id}: a harsh yell at ${sourceDb + 10} LUFS stays softened between its syllables (never under half its deepest cut)`,
+      r.deepestDb <= -3 && r.shallowestDb <= 0.5 * r.deepestDb, `deepest ${r.deepestDb} dB, shallowest ${r.shallowestDb} dB a second in`);
+  }
+
+  // What a stream sounds like all along is its own tone: learned, and left alone
   for (const id of ['stream', 'sleep']) {
-    const on = await page.evaluate(p => bench.constantlyShrill(p), id);
-    const off = await page.evaluate(p => bench.constantlyShrill(p, { overrides: { deharshEnabled: false } }), id);
-    const softened = +(off.lateEdgeDb - on.lateEdgeDb).toFixed(1);
-    check(`${id}: a constantly shrill stream stays softened 20-30 s in (at least 3 dB)`,
-      softened >= 3, `edge ${off.lateEdgeDb} → ${on.lateEdgeDb} (-${softened} dB)`);
+    const on = await page.evaluate(p => bench.brightStream(p), id);
+    const off = await page.evaluate(p => bench.brightStream(p, { overrides: { deharshEnabled: false } }), id);
+    const moved = +(on.lateEdgeDb - off.lateEdgeDb).toFixed(1);
+    check(`${id}: a stream that is bright all along keeps its own tone 20-30 s in (within 1.5 dB)`,
+      Math.abs(moved) <= 1.5, `edge ${off.lateEdgeDb} → ${on.lateEdgeDb} (${moved} dB)`);
+  }
+  // ...and its lively talk has the room any other speech has: 2.7.0 read a bright stream as
+  // strained all along, and held it down as a raised voice 87% (Stream) and 94% (Sleep) of the time
+  for (const [id, most] of [['stream', 50], ['sleep', 85]]) {
+    const r = await page.evaluate(p => bench.brightLively(p), id);
+    check(`${id}: a bright stream's lively talk isn't taken for a strained voice (held as a raised voice at most ${most}% of it)`,
+      r.raisedShare !== null && r.raisedShare <= most, `raised voice ${r.raisedShare}% of the stretch, guard ${r.guardShare}%, +${r.riseIn} dB in → +${r.riseOut} dB out`);
+  }
+  // A shout that comes in on an "s": the de-esser takes the hiss, and the shelf still softens the
+  // voice under it. (Leaving a sibilant to the de-esser alone is for calm talk that nothing holds
+  // down; at a shout's start the last 3 s still read as calm, and its first moments got through.)
+  for (const id of ['stream', 'sleep']) {
+    const on = await page.evaluate(p => bench.sibilantShout(p), id);
+    const off = await page.evaluate(p => bench.sibilantShout(p, { overrides: { deharshEnabled: false } }), id);
+    const softer = +(off.riseMidDb - on.riseMidDb).toFixed(2);
+    check(`${id}: a bright stream's shout that comes in on a hiss is softened from its start (its 2-5 kHz at least 5.5 dB softer while the guard holds it)`,
+      softer >= 5.5 && on.guardDb <= -1, `${softer} dB softer, guard ${on.guardDb} dB, +${on.riseIn} dB in → +${on.riseOut} dB out`);
+  }
+  for (const [id, kind, sourceDb] of [['stream', 'white', -30], ['sleep', 'white', -30], ['stream', 'pink', -24], ['sleep', 'pink', -24]]) {
+    const on = await page.evaluate(([p, k, l]) => bench.steadySound(p, { kind: k, sourceDb: l }), [id, kind, sourceDb]);
+    const off = await page.evaluate(([p, k, l]) => bench.steadySound(p, { kind: k, sourceDb: l, overrides: { deharshEnabled: false } }), [id, kind, sourceDb]);
+    const moved = +(on.edgeDb - off.edgeDb).toFixed(2);
+    check(`${id}: steady ${kind} noise at ${sourceDb} LUFS (rain, a fan, a crowd's hum) keeps its tone (2-8 kHz within 1 dB)`,
+      Math.abs(moved) <= 1 && on.harshDb >= -1, `edge ${off.edgeDb} → ${on.edgeDb} (${moved} dB), meters showed ${on.harshDb} dB`);
   }
 
   for (const id of ['stream', 'sleep']) {
@@ -535,6 +581,11 @@ async function runIn(browserType, port) {
       gap >= 0.3 && loud.brickOut <= target - 1, `dyn ${loud.dynOut} vs brick ${loud.brickOut} (diff ${gap} dB)`);
     check(`${id}: quiet brickwalled audio at -34 LUFS is left untouched`,
       Math.abs(quietMove) <= 0.8, `${quiet.brickIn} → ${quiet.brickOut} (${quietMove} dB)`);
+  }
+  for (const id of ['stream', 'sleep']) {
+    const r = await page.evaluate(p => bench.densePause(p), id);
+    check(`${id}: brickwalled audio comes back at its level after a 12 s pause (within 0.5 dB)`,
+      Math.abs(r.after - r.before) <= 0.5, `${r.before} LUFS before, ${r.after} LUFS after`);
   }
 
   if (SPEECH) {

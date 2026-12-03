@@ -6,13 +6,13 @@
 <title>Limitr A/B</title>
 <style>
 :root {
-  --bg: #f6f5f2; --fg: #1d1d1b; --muted: #6b6a66; --line: #dcdad4; --card: #fff; --accent: #2563eb;
+  --bg: #f6f5f2; --fg: #1d1d1b; --muted: #6b6a66; --line: #dcdad4; --card: #fff; --accent: #2563eb; --on-accent: #fff;
   --t0: #8a8a86; --t1: #2563eb; --t2: #d97706; --t3: #a8a7a2; --t4: #7c3aed; --mark: #dc2626; --span: rgba(220, 38, 38, .08);
   --range: rgba(37, 99, 235, .06);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #151514; --fg: #ecebe8; --muted: #9b9a95; --line: #363531; --card: #1f1f1d; --accent: #60a5fa;
+    --bg: #151514; --fg: #ecebe8; --muted: #9b9a95; --line: #363531; --card: #1f1f1d; --accent: #60a5fa; --on-accent: #151514;
     --t0: #a3a3a0; --t1: #60a5fa; --t2: #f59e0b; --t3: #5f5e5a; --t4: #a78bfa; --mark: #f87171; --span: rgba(248, 113, 113, .10);
     --range: rgba(96, 165, 250, .08);
   }
@@ -42,7 +42,7 @@ canvas { display: block; width: 100%; height: 170px; border-radius: 8px; cursor:
 .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .transport button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
 .transport button.on { border-color: var(--accent); color: var(--accent); }
-#play { min-width: 92px; font-weight: 600; background: var(--accent); color: #fff; border-color: var(--accent); }
+#play { min-width: 92px; font-weight: 600; background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 #time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
 #meter { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 #meter .bar { flex: 0 0 160px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
@@ -92,31 +92,36 @@ canvas { display: block; width: 100%; height: 170px; border-radius: 8px; cursor:
 // The renders written by variants/seq2.js and split.js. Times are seconds in the render.
 const GROUPS = [
   {
-    round: 'Harshness & de-clipper (2.7)', title: 'Gainmaxxed mic (Dolandırıcı Siteleri)', tag: 'Stream', base: 'gainmaxxed-0m-stream', input: 'gainmaxxed-0m-stream-0-input.wav',
-    tracks: [['v26', '2.6 (before)'], ['v27', '2.7 (de-clip + de-ess + boxy + density)']], range: [8, 38],
-    markers: [['stabbing sibilant', 15.3], ['clipped vowels', 22.0]], spans: [[15.3, 15.6]],
-    note: 'Listen 0:08–0:38 (especially 0:15.3 stabbing sibilant and hot clipped vowels). 2.7 de-clips flat-tops in place (+5.1 dB crest), catches 7 kHz sibilants (−5.0 dB rel), eases the 500 Hz boxy hump and clipping grit, and eases brickwalled density (−1.7 dB).'
+    round: '2.6, 2.7.0 and 2.7.1', title: 'Hot, clipped mic', tag: 'Stream', base: 'hot-clip-stream', input: 'hot-clip-stream-0-input.wav',
+    tracks: [['v26', '2.6'], ['v27', '2.7.0'], ['v271', '2.7.1'], ['v271nogrit', '2.7.1 without the 2.8 kHz cut'], ['v271noboxy', '2.7.1 without the 500 Hz cut']], range: [8, 40],
+    markers: [['sharp sibilant', 15.3], ['clipped vowels', 22.0], ['fry on the “h”', 38.7]], spans: [[15.3, 15.6], [38.7, 38.9]],
+    note: 'Listen 0:08–0:40. Re-rendered on 3 Dec: every version now gets the same decode of the clip (before, the 2.7.1 tracks were made from a 16-bit copy clamped at full scale, a harder-clipped input than 2.6 and 2.7.0 got). 2.7.1 keeps the de-clipper (42 repairs a second per channel on the meter, 2.7.0: 50; 78% of the clipped samples rebuilt, 2.7.0: 82%), tames the sibilants about as 2.6 did (2.4 dB against the voice; 2.6: 2.7, 2.7.0: 0.1) and lands 2 dB lower than 2.6, as 2.7.0 does. Its 2–8 kHz comes out 1.0 dB lower against the body than in 2.6: that is the 2.8 kHz cut that runs while the de-clipper is busy. The fourth version is without it (balance as 2.6), the fifth without the 500 Hz cut, which also takes 0.6 dB off the level here. At 0:38.7–0:38.9 some fry stays in every version; rebuilding more of the clipped peaks there (a prototype, parked) made no difference the listener was sure of.'
   },
   {
-    round: 'Harshness & de-clipper (2.7)', title: 'Gainmaxxed mic (Dolandırıcı Siteleri)', tag: 'Sleep', base: 'gainmaxxed-0m-sleep', input: 'gainmaxxed-0m-sleep-0-input.wav',
-    tracks: [['v26', '2.6 (before)'], ['v27', '2.7 (de-clip + de-ess + boxy + density)']], range: [8, 38],
-    markers: [['stabbing sibilant', 15.3], ['clipped vowels', 22.0]], spans: [[15.3, 15.6]],
-    note: 'Same clip on Sleep: 2.7 adds de-clipping, lookahead de-essing, boxy-mud relief and density comfort on top of Sleep\'s 6 kHz shelf.'
+    round: '2.6, 2.7.0 and 2.7.1', title: 'Hot, clipped mic', tag: 'Sleep', base: 'hot-clip-sleep', input: 'hot-clip-sleep-0-input.wav',
+    tracks: [['v26', '2.6'], ['v27', '2.7.0'], ['v271', '2.7.1'], ['v271nogrit', '2.7.1 without the 2.8 kHz cut'], ['v271noboxy', '2.7.1 without the 500 Hz cut']], range: [8, 38],
+    markers: [['sharp sibilant', 15.3], ['clipped vowels', 22.0]], spans: [[15.3, 15.6]],
+    note: 'The same clip on Sleep, re-rendered on 3 Dec from the same decode as 2.6 and 2.7.0. Sleep’s own tone filters come before the de-clipper and smooth the flat tops: 17 repairs a second per channel (2.7.0: 30). Sibilants 3.6 dB down against the voice (2.6: 4.4, 2.7.0: 2.8); 2–8 kHz against the body 0.1 dB lower than in 2.6, and 0.4 dB higher without the 2.8 kHz cut.'
   },
   {
-    round: 'Harshness & de-clipper (2.7)', title: 'NatGeo 23 Oct (clean reference)', tag: 'Stream', base: 'natgeo-23oct-v27-stream', input: 'natgeo-23oct-v27-stream-0-input.wav',
-    tracks: [['v26', '2.6 (before)'], ['v27', '2.7']], range: [0, 45], markers: [], spans: [],
-    note: 'Anti-muffle check on clean broadcast speech: 2.7 keeps NatGeo completely bright and natural (talk balance −0.4 dB vs −1.5 dB previously).'
+    round: '2.6, 2.7.0 and 2.7.1', title: 'NatGeo 23 Oct (calm reference)', tag: 'Stream', base: 'natgeo-23oct-v27-stream', input: 'natgeo-23oct-v27-stream-0-input.wav',
+    tracks: [['v26', '2.6'], ['v27', '2.7.0'], ['v271', '2.7.1'], ['v271noboxy', '2.7.1 without the 500 Hz cut']], range: [0, 45], markers: [], spans: [],
+    note: 'Calm broadcast speech, which should come out as it went in. 2–8 kHz against the body over 0:10–0:45, against the original: 2.6 −0.9 dB, 2.7.0 −1.3 dB, 2.7.1 −0.7 dB (talk balance in the dataset eval: −0.5, −0.4 and −0.3 dB). The fourth version is without the 500 Hz cut: it keeps 0.15 dB more at 150–600 Hz, as 2.6 does, and has the same 2–8 kHz.'
   },
   {
-    round: 'Harshness & de-clipper (2.7)', title: 'NatGeo 23 Oct (clean reference)', tag: 'Sleep', base: 'natgeo-23oct-v27-sleep', input: 'natgeo-23oct-v27-sleep-0-input.wav',
-    tracks: [['v26', '2.6 (before)'], ['v27', '2.7']], range: [0, 45], markers: [], spans: [],
-    note: 'Sleep anti-muffle check on NatGeo 23 Oct: clean narration stays crisp with Sleep\'s −4 dB 6 kHz shelf intact.'
+    round: '2.6, 2.7.0 and 2.7.1', title: 'NatGeo 23 Oct (calm reference)', tag: 'Sleep', base: 'natgeo-23oct-v27-sleep', input: 'natgeo-23oct-v27-sleep-0-input.wav',
+    tracks: [['v26', '2.6'], ['v27', '2.7.0'], ['v271', '2.7.1'], ['v271noboxy', '2.7.1 without the 500 Hz cut']], range: [0, 45], markers: [], spans: [],
+    note: 'The same on Sleep, whose own −4 dB shelf at 6 kHz is part of these numbers: 2–8 kHz against the body 2.6 −2.0 dB, 2.7.0 −2.5 dB, 2.7.1 −1.8 dB (talk balance −1.5, −1.6 and −1.4 dB). The fourth version is without the 500 Hz cut: 0.14 dB more at 150–600 Hz, the same 2–8 kHz.'
   },
   {
-    round: 'Harshness & de-clipper (2.7)', title: 'mpw9gysz (constantly shrill)', tag: 'Stream', base: 'mpw9gysz-v27-stream', input: 'mpw9gysz-v27-stream-0-input.wav',
-    tracks: [['v26', '2.6 (before)'], ['v27', '2.7']], range: [0, 45], markers: [], spans: [],
-    note: 'Constantly shrill stream: 2.6 adapted usualBalance up and let the shrillness pass; 2.7\'s absolute ceiling keeps 2–8 kHz softened throughout (−5.1 dB talk balance).'
+    round: '2.6, 2.7.0 and 2.7.1', title: 'mpw9gysz (bright all along)', tag: 'Stream', base: 'mpw9gysz-v27-stream', input: 'mpw9gysz-v27-stream-0-input.wav',
+    tracks: [['v26', '2.6'], ['v27', '2.7.0'], ['v271', '2.7.1']], range: [0, 32], markers: [['second loud part', 9.8]], spans: [],
+    note: 'A stream whose usual talk is bright. 2.7.0 held it under a fixed brightness limit: the talk came out 5 dB duller and 6 dB quieter, and the loud parts stood out (+7.2 dB over the talk at their loudest; 2.6: +2.4). 2.7.1 takes the stream\'s own tone as its usual again: talk balance −0.1 dB (2.6: −0.2), loud parts +2.1 dB. The second loud part (0:09.8) comes out +0.4 dB over the talk at its loudest (2.6: +0.7).'
+  },
+  {
+    round: '2.6, 2.7.0 and 2.7.1', title: 'mpw9gysz (bright all along)', tag: 'Sleep', base: 'mpw9gysz-v27-sleep', input: 'mpw9gysz-v27-sleep-0-input.wav',
+    tracks: [['v26', '2.6'], ['v27', '2.7.0'], ['v271', '2.7.1']], range: [0, 32], markers: [['second loud part', 9.8]], spans: [],
+    note: 'The same on Sleep: talk balance 2.6 −1.2 dB, 2.7.0 −5.6 dB, 2.7.1 −1.1 dB; loud parts at their loudest +2.5, +6.5 and +2.2 dB over the talk, their first 2 s +4.6, +8.9 and +4.3 dB.'
   },
   {
     round: 'Harsh sound leaves calm talk alone', title: 'NatGeo 23 Oct', tag: 'Sleep', base: 'natgeo-tr-2026-10-23-sleep', input: 'natgeo-tr-2026-10-23-sleep-0-input.wav',

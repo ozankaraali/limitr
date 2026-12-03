@@ -35,15 +35,153 @@
     `pureSib` guard preventing calm-speech sibilants from double-triggering the 2 kHz broadband shelf.
   - Targeted `500 Hz` boxy proximity-mud guard and `2.8 kHz` midrange bite / clipping-grit tamer,
     plus absolute ceilings (`HARSH_ABS_CEIL_DB = -6.5`, `STRAIN_ABS_CEIL_DB = -2.5`) and clean-talk
-    learning guards so constantly shrill/clipped mics can't poison their own baseline.
+    learning guards, meant to keep a mic that is bright or clipped all along from becoming its own
+    baseline (dropped in 2.7.1, below: they dulled a bright streamer's talk and steady noise).
   - Asymmetric edge smoothing (`HARSH_RISE_S = 0.09`, `HARSH_FALL_S = 0.022`) + fast speech shelf
-    release (`0.06 s`), keeping NatGeo even brighter (`+0.0 dB` on 22 Oct, `−0.4 dB` Stream /
-    `−1.6 dB` Sleep on 23 Oct vs `−1.5 / −2.0 dB` in 2.6).
+    release (`0.06 s`). NatGeo's talk balance: `0.0 dB` Stream / `−0.6 dB` Sleep on 22 Oct and
+    `−0.4 / −1.6 dB` on 23 Oct, against `−0.1 / −0.8` and `−0.5 / −1.5 dB` in 2.6 (the
+    `−1.5 / −2.0 dB` first written here for 2.6 was not what 2.6 measures).
   - Density-aware comfortable level (`allSubPower`, excluding spikes/raised voices and `beliefExtra`):
     eases brickwalled streams above `levelTarget` by up to `1.5 dB` (+ `1.2 dB` when clipping).
   - Verified: 0 failures across Chromium + Firefox engine suites (including new de-clipper,
-    de-esser, constantly-shrill and density-comfort checks), Chrome E2E suite, and 24-recording
-    dataset eval (`tools/eval-dataset.js`). A/B renders added to `variants/ab.html`.
+    de-esser and density-comfort checks, and one that a stream bright all along stays softened,
+    which 2.7.1 replaced by its opposite), Chrome E2E suite, and 24-recording dataset eval
+    (`tools/eval-dataset.js`). A/B renders added to `variants/ab.html`.
+- **2.7.1 (released 2026-12-03: the "Limitr 2.7.1" commit, tag `v2.7.1`, both dists and zips,
+  GitHub release with the zips): fixes to 2.7.0's harsh-sound stage** after a review against 2.6 with the
+  same evals. In `lib/dsp-worklet.js`:
+  - **Tone:** the usual balance is learned as in 2.6 (everything at the talking level, speech or
+    not, clipped or not, also while the shelf cuts). `HARSH_ABS_CEIL_DB`, `STRAIN_ABS_CEIL_DB`
+    and the fixed 1–4 kHz rule (`BITE_ABS_TILT_DB`) are gone: they dulled steady noise by up to
+    9.5 dB and mpw9gysz's talk by 5 dB, and read its lively talk as strained.
+  - **Cap:** the shelf, the de-esser and the 2.8 kHz bell share `deharshMaxCut`. The `harshDb`
+    meter is the shelf plus the deeper bell (or the 500 Hz bell); `clipRate` is a meter too.
+  - **De-clipper:** a flat top also needs a sharp corner at both ends (`DECLIP_CORNER`: 60% of
+    the slope beside it turns within two samples), and a repair only raises a sample. Held
+    vowels and sung notes: 130–260 repairs/s before, none now. The hot clip keeps 83% of its
+    repairs on Stream, 57% on Sleep (whose tone filters sit before the worklet and smooth the tops).
+  - **Timing:** the fast edge fall, the 60 ms shelf release and the pure-sibilant bypass
+    (`pureSib`: the shelf leaves an "s" to the de-esser) apply only in calm talk that neither
+    the guard nor the raised-voice stage holds down by 1 dB (`calmFree`); in a yell the first two
+    are slow again, so the cut holds between syllables, and a shout that comes in on a sibilant
+    gets the shelf from its start (its last 3 s still read as calm; mpw9gysz's second loud part
+    came out +2.8 dB at its loudest on Stream without this, +0.4 with it, 2.6: +0.7).
+  - **Density:** a pause joins the 20 s history only if it lasts up to 2 s
+    (`DENSE_PAUSE_BLOCKS`), and `settle()` keeps the history.
+  - **Measured** (Stream / Sleep; 2.6 → 2.7.0 → 2.7.1): NatGeo talk balance 22 Oct
+    −0.1/−0.8 → 0.0/−0.6 → 0.0/−0.7, 23 Oct −0.5/−1.5 → −0.4/−1.6 → −0.3/−1.4 (0.1 dB of that
+    is the 500 Hz bell lowering the body); ten clips' mean −0.2/−0.9 → −0.6/−1.4 → 0.0/−0.8;
+    seven sessions' −0.2/−1.0 → −0.5/−1.2 → −0.2/−0.9; loud parts at their loudest
+    6.2/5.9 → 6.8/6.2 → 6.0/5.6, their first 2 s 7.0/6.5 → 7.7/7.0 → 6.8/6.3; harsh parts
+    brighter than the talk 3.8/3.6 → 4.1/4.0 → 3.7/3.6 (k434e 1.8/1.7 → 2.4/2.3 → 1.9/1.7);
+    mpw9gysz talk balance −0.2/−1.2 → −5.1/−5.6 → −0.1/−1.1, its loud parts at their loudest
+    2.4/2.5 → 7.2/6.5 → 2.1/2.2; the hot clip's sibilants against the voice
+    −2.7/−4.3 → −0.1/−2.8 → −2.4/−3.6 dB. The clips, both NatGeo recordings, L6S9 and the hot
+    clip's sibilants were measured on the final build; the other six sessions on the build
+    before the `pureSib` change, which moved nothing but mpw9gysz on the clips and nothing on
+    L6S9. The 96-minute session was scored on 2.7.1 only, not against 2.6 and 2.7.0.
+  - **Tests:** new checks in `tests/run-engine-tests.js` for the cap, held vowels, a harsh
+    yell's syllables, a bright stream's tone and its lively talk, a shout that comes in on a
+    hiss (`sibilantShout`), steady white and pink noise, and a 12 s pause; the de-clipper check now
+    uses a clipped voice measured against the hot clip (`pulsedVoice`) and counts flat tops
+    against one height. On the final source: Chromium 262 passed, Firefox 251 passed (the 11 it
+    lacks are the ones the suite runs in Chromium only: a louder video after a quieter one,
+    moving the volume, the dropped player and the debug harness), extension tests 94 passed,
+    none failed. `sibilantShout` got its name after those runs. At the release, on the bumped
+    and built tree: Chromium engine suite 262 passed, extension tests 94 passed, none failed;
+    `web-ext lint` 0 errors (12 warnings). The Firefox engine suite was not run again after
+    the rename (its 251 passed on the same `lib/`). Not rerun: the CPU bench,
+    `npm run test:captions` and `npm run test:firefox` (the built add-on). Run the suites one at a time: several at once
+    pushed the Mac into 13 GB of swap, and swap rose from 4.4 to 13.5 GB again while the Firefox
+    engine suite ran alone (another session was testing too; this suite's share is unknown).
+  - **The listener's calls** (released as it stood; none of the three was changed) (A/B: `node variants/ab.js`, first round, 2.6, 2.7.0
+    and 2.7.1 on the hot clip, NatGeo 23 Oct and mpw9gysz; the 2.7.1 files are from the final
+    build):
+    1. Dropping the fixed brightness limit and the strain ceiling (as decided in October for
+       the first; the second is the same idea on the raised-voice side).
+    2. The 2.8 kHz clipping-grit bell, kept: on a clipped stream it takes about 1 dB off
+       2–8 kHz against 2.6 (L6S9's talk −0.8/−0.4 dB; without it +0.1/+0.3), and sits at
+       2.2 dB on hard-limited music on Stream. The hot clip has a version without it.
+    3. The 500 Hz bell, kept: a fixed-threshold tone rule like the two that went. It is over
+       0.5 dB on 8–11% of NatGeo's talk (up to 2.3 dB), takes 0.3–0.7 dB off the level of
+       t5tkhfzr, jfns3dvx and the hot clip, and never muffles: on NatGeo 23 Oct it lowers
+       150–600 Hz by 0.15 dB and leaves 2–8 kHz where it was. The hot clip and NatGeo each have
+       a version without it.
+  - **Open:** Sleep's de-clipper works behind the tone filters; hard-limited music on Stream
+    is taken for a clipped mic (about 40 repairs/s, the 2.8 kHz cut at 2.2 dB all along);
+    jfns3dvx's harsh parts on Sleep stay 5.5 dB brighter than the talk (2.6: 5.1); CPU was +47%
+    (Stream) and +25% (Sleep) in 2.7.0 and has not been measured again; "a repair only raises a
+    sample" has no check of its own; the hot clip after a pause comes back 0.56 dB up at 3 s on
+    Stream (2.7.0: 1.2 dB) and is level by 10 s.
+  - **Found by the listener on 2026-12-03, open (nothing of it in `lib/`, no test yet):** fry at
+    0:38.7–0:38.9 of the hot clip on every 2.7 version; and, after comparing the tracks, "I feel
+    like 2.7.0 is still the winner maybe it's my ears".
+    - **That comparison was unfair to 2.7.1.** The hot clip's 2.6 and 2.7.0 tracks were rendered
+      from the Opus decode, which passes full scale (peak 1.18; 23,094 samples over 1.0 in the
+      45 s), the 2.7.1 tracks from `hot-clip-*-0-input.wav`, a 16-bit copy that clamps it
+      (49,107 samples at full scale). 2.6 and 2.7.0 rendered from the decode reproduce their
+      A/B files bit for bit, on Stream and (2.7.0) on Sleep. The hot clip's 2.7.1 tracks are now
+      rendered from the decode as well (`ffmpeg -t 45 -vn -ar 48000 -ac 2 -f f32le`, wrapped as
+      a float wav). The listener compared again: "hotclipstream 271 feels better now". **Render
+      listening tracks from the decode, never from a `0-input.wav`.** Of the 2.7.1 groups only the hot clip's input
+      touches full scale. The unclamped decode is what the engine gets in page mode: a media
+      element feeding `createMediaElementSource` delivers 6 s of the clip with peak 1.088 and
+      8,192 samples over 1.0, exactly as ffmpeg decodes it, in Chromium and in Firefox (scaled
+      by the element's volume; resampled and still unclamped in a 44.1 kHz context, which is
+      what the listener's machine runs). Whole-tab mode (tab capture) is not checked.
+    - **Like for like, Stream:** clipped tops rebuilt (runs of 4 or more samples over 0.95 in
+      the decode; rebuilt when the output rises 0.04 over the decode's own peak): 2.7.0 82% of
+      the samples, 2.7.1 78%; at 0:31–0:32 65% and 64%; at 0:38.66–0:38.90 53% each. Meter:
+      50.0 and 41.7 repairs/s on Stream, 30.4 and 17.4 on Sleep; the gap is the corner rule.
+      Statements made in this session that the corner rule costs 20 points at 0:31 compared
+      across the two inputs and were wrong.
+    - **Tone:** 2.7.0 leaves this clip's top end alone: sibilants 0.1 dB down against the voice
+      (2.7.1: 2.4, 2.6: 2.7), 0.4 dB more at 2–8 kHz and 0.8 dB more at 5.5–11 kHz than 2.7.1.
+      The cause is one line: 2.7.0 stops learning the usual balance while `clipRate` ≥ 8, so on
+      a stream that clips all the time it stays at the −10 dB it starts with and nothing reads
+      as over it (2.7.1 learns −15.3 here, and tames the sibilants as 2.6 did). 2.7.1 with that
+      gate put back has 2.7.0's tone to 0.05 dB and 2.7.1's repairs (a test render, deleted
+      since). After the fair comparison the listener said only that 2.7.1 feels better now,
+      not which of the two is first; the learning stays as 2.7.1 has it unless they say 2.7.0
+      still wins.
+    - **The fry is still there, and its cause is not known.** What was tried: the de-clipper's
+      first shape test (2.7.0's) reads the slope beside a flat top on the four samples beyond
+      the point where the sound has fallen to 88% of the ceiling, at most six samples out. A
+      crest clipped in two pieces has a shallow dip between them that never falls that far, so
+      the slope is read across the dip and both pieces are left flat. A prototype rebuilt them
+      (where that test fails on a side whose slope is under 2% a sample, and the top is at
+      least 8 samples long, flat to 0.6% of its level a step and at 95% of the running peak or
+      more, the flank is read from the top's edge to the lowest of the six samples beside it):
+      on the decode 78% → 81% of the clipped samples rebuilt, 53% → 75% at 0:38.66–0:38.90,
+      no change on the 19 unclipped sources of the stage survey. Asked blind on
+      `variants/fry.html` (a 1.6 s loop at 0:38.8, A = the prototype, B = 2.7.1), the listener
+      answered in chat, not through the page: "no difference to A-ish, i am not sure,
+      difference is less, if i had to pick one a, but both has fry". Above 3 kHz at the
+      clipped tops the prototype sits 0.1 dB under 2.7.1. **Parked**: the flat tops it adds
+      are not what the listener hears as fry. Earlier statements here and in the session that
+      the fry was traced to those peaks went too far. Without the three limits the prototype
+      made false repairs on square and saw waves on Sleep (a chiptune: 0.2 → 3.8 a second);
+      the limits were set on a clamped copy of the clip and would need setting again on the
+      decode, where a clipped top ripples (mean step inside 0.8% of its level at the median).
+    - **Asked next:** the same loop on `variants/fry.html`, blind by coin: A = 2.7.1, B = 2.7.1
+      without the 2.8 kHz cut (they differ by about 1 dB above 3 kHz at that spot). The answer,
+      in chat: "I am not sure this time sometimes b does not fry sometimes a, but sometimes
+      both fry but i did not understand why". So the cut does not decide the fry either. My reading of the
+      answer: the fry came and went for them between repeats of the same samples. Checked that the page adds
+      none: every 2.7 track peaks at −9.3 dBFS (sample and true peak alike), the page's boost
+      of 8 dB leaves 1.3 dB of headroom, the output does not sit at a ceiling (9 samples within
+      0.2 dB of the peak in 0:08–0:40), and the installed extension only attaches to media
+      elements, not to the page's buffer playback. What is left is the listening itself (a
+      faint effect at the edge of hearing on a short loop) or the playback (not shown to have glitched; swap was 4.6 GB
+      and load 3.5 when measured afterwards, with this session's own process in it). **Stopped here:** three
+      attempts (two de-clipper prototypes, the 2.8 kHz cut) gave nothing the listener could
+      hear reliably; the fry at 0:38.8 is a known limit, cause not found. Established: the
+      recording is clipped at that spot before Limitr touches it, and 2.7.1 does not clip its
+      own output there. Nobody asked the listener whether 2.7.1 has less fry than 2.6 at that
+      spot (their "obviously all 2.7's are better than 2.6" was about the versions overall).
+    - The listener finds the A/B page too complicated for single questions: ask them one at a
+      time on a page like `variants/fry.html` (served by `node variants/ab.js` at `/fry.html`,
+      answers go to `variants/results/ab-picks.jsonl`; they may answer in chat instead).
 
 ## Current state
 
